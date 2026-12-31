@@ -14,6 +14,7 @@ import {
 import { PHOTO_EXIF_ASSUMED_ACCURACY_METERS, readPhotoExifLocation } from '@/lib/photo-exif';
 import ReportMap, { googleMapsUrl } from './ReportMap';
 import { captureReportGps } from '@/lib/report-gps';
+import PhotoDistance from './PhotoDistance';
 import './mirror.css';
 
 type PhotoPickOrigin = 'camera' | 'upload';
@@ -498,7 +499,7 @@ export default function Home() {
             showToast(copy.toasts.photoRequired);
             return;
         }
-        if (!latitude || !longitude) {
+        if (missingPhotoGps || !latitude || !longitude) {
             showToast(copy.toasts.gpsNotCaptured);
             return;
         }
@@ -616,16 +617,19 @@ export default function Home() {
         : [];
 
     const pageClass = (page: PageId) => `page${currentPage === page ? ' active' : ''}`;
-    const needsGps = photoConsent && photoFile && !locationBusy && !photoExifBusy && !reportBusy
+    const missingPhotoGps = !!photoFile && lastPhotoOrigin === 'upload' && locationSource !== 'photo_exif';
+    const needsGps = !missingPhotoGps && photoConsent && photoFile && !locationBusy && !photoExifBusy && !reportBusy
         && (!latitude || !longitude || locationAccuracy === null || locationAccuracy > 100);
-    const reportSubmitDisabled = reportBusy || locationBusy || photoExifBusy || !photoConsent || !photoFile || !latitude || !longitude || locationAccuracy === null || locationAccuracy > 100;
+    const reportSubmitDisabled = missingPhotoGps || reportBusy || locationBusy || photoExifBusy || !photoConsent || !photoFile || !latitude || !longitude || locationAccuracy === null || locationAccuracy > 100;
     const submitBlockedReason = reportBusy || locationBusy || photoExifBusy
         ? copy.submitBlockedBusy
         : !photoConsent
             ? copy.submitBlockedConsent
             : !photoFile
                 ? copy.submitBlockedPhoto
-                : locationPermissionState === 'denied'
+                : missingPhotoGps
+                    ? copy.uploadMissingGpsHint
+                    : locationPermissionState === 'denied'
                     ? copy.locationBlocked
                     : !latitude || !longitude
                     ? copy.submitBlockedLocation
@@ -825,9 +829,11 @@ export default function Home() {
                         </div>
                         <div className="field">
                             <label>{copy.stepLocation}</label>
-                            <button className="secondary full-width" type="button" disabled={!photoConsent || !photoFile || locationBusy || photoExifBusy || locationSource === 'photo_exif'} onClick={captureLocation}>
-                                {locationBusy ? copy.capturingLocation : locationPermissionState === 'granted' && locationSource === 'device' ? copy.captureLocationAgain : copy.captureLocation}
-                            </button>
+                            {lastPhotoOrigin === 'camera' && locationSource !== 'photo_exif' && (
+                                <button className="secondary full-width" type="button" disabled={!photoConsent || !photoFile || locationBusy || photoExifBusy} onClick={captureLocation}>
+                                    {locationBusy ? copy.capturingLocation : locationPermissionState === 'granted' && locationSource === 'device' ? copy.captureLocationAgain : copy.captureLocation}
+                                </button>
+                            )}
                             <div className="location-lock card">
                                 {photoExifBusy
                                     ? copy.readingPhotoLocation
@@ -847,6 +853,9 @@ export default function Home() {
                                                         : copy.photoReadyCapture
                                                     : copy.takePhotoFirst}
                             </div>
+                            {currentPage === 'report' && photoConsent && locationSource === 'photo_exif' && latitude && longitude && (
+                                <PhotoDistance key={latitude + ',' + longitude} latitude={Number(latitude)} longitude={Number(longitude)} language={language} />
+                            )}
                             {reportPreviewMarkers.length > 0 && (
                                 <div className="report-preview-map">
                                     <strong>{copy.reportPreviewTitle}</strong>

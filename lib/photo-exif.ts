@@ -12,10 +12,12 @@ export async function readPhotoExifLocation(file: File): Promise<PhotoExifLocati
   try {
     const [gps, dates] = await Promise.all([
       exifr.gps(file),
-      exifr.parse(file, EXIF_DATE_KEYS),
+      exifr.parse(file, EXIF_DATE_KEYS).catch(() => null),
     ]);
 
-    if (!gps || !Number.isFinite(gps.latitude) || !Number.isFinite(gps.longitude)) {
+    if (!gps || !Number.isFinite(gps.latitude) || !Number.isFinite(gps.longitude)
+        || Math.abs(gps.latitude) > 90 || Math.abs(gps.longitude) > 180
+        || (gps.latitude === 0 && gps.longitude === 0)) {
       return null;
     }
 
