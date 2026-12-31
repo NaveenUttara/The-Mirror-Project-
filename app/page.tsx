@@ -13,6 +13,7 @@ import {
 } from './i18n';
 import { PHOTO_EXIF_ASSUMED_ACCURACY_METERS, readPhotoExifLocation } from '@/lib/photo-exif';
 import ReportMap, { googleMapsUrl } from './ReportMap';
+import { captureReportGps } from '@/lib/report-gps';
 import './mirror.css';
 
 type PhotoPickOrigin = 'camera' | 'upload';
@@ -345,6 +346,9 @@ export default function Home() {
         }
     };
 
+    const stopGps = useRef<(() => void) | null>(null);
+    useEffect(() => () => stopGps.current?.(), []);
+
     const captureLocation = () => {
         if (!window.isSecureContext) {
             setLocationPermissionState('unavailable');
@@ -359,7 +363,8 @@ export default function Home() {
 
         setLocationBusy(true);
         setLocationPermissionState('requesting');
-        navigator.geolocation.getCurrentPosition(
+        stopGps.current?.();
+        stopGps.current = captureReportGps(navigator.geolocation,
             (position) => {
                 setLatitude(position.coords.latitude.toFixed(7));
                 setLongitude(position.coords.longitude.toFixed(7));
@@ -374,22 +379,21 @@ export default function Home() {
                     showToast(copy.toasts.locationCaptured);
                 }
             },
-            (error) => {
+            (code) => {
                 setLatitude('');
                 setLongitude('');
                 setLocationAccuracy(null);
                 setLocationCapturedAt('');
-                setLocationPermissionState(error.code === 1 ? 'denied' : 'idle');
+                setLocationPermissionState(code === 1 ? 'denied' : 'idle');
                 setLocationBusy(false);
-                if (error.code === 1) {
+                if (code === 1) {
                     showToast(copy.toasts.locationDenied);
-                } else if (error.code === 2) {
+                } else if (code === 2) {
                     showToast(copy.toasts.locationUnavailable);
                 } else {
                     showToast(copy.toasts.locationTimeout);
                 }
             },
-            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
         );
     };
 
@@ -612,6 +616,8 @@ export default function Home() {
         : [];
 
     const pageClass = (page: PageId) => `page${currentPage === page ? ' active' : ''}`;
+    const needsGps = photoConsent && photoFile && !locationBusy && !photoExifBusy && !reportBusy
+        && (!latitude || !longitude || locationAccuracy === null || locationAccuracy > 100);
     const reportSubmitDisabled = reportBusy || locationBusy || photoExifBusy || !photoConsent || !photoFile || !latitude || !longitude || locationAccuracy === null || locationAccuracy > 100;
     const submitBlockedReason = reportBusy || locationBusy || photoExifBusy
         ? copy.submitBlockedBusy
@@ -619,7 +625,9 @@ export default function Home() {
             ? copy.submitBlockedConsent
             : !photoFile
                 ? copy.submitBlockedPhoto
-                : !latitude || !longitude
+                : locationPermissionState === 'denied'
+                    ? copy.locationBlocked
+                    : !latitude || !longitude
                     ? copy.submitBlockedLocation
                     : locationAccuracy === null || locationAccuracy > 100
                         ? copy.submitBlockedAccuracy
@@ -857,7 +865,12 @@ export default function Home() {
                         </div>
                         <div className="field"><label htmlFor="description">{copy.stepDescription}</label><textarea id="description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} placeholder={copy.descriptionPlaceholder} /></div>
                         <button className="primary full-width report-submit" type="button" disabled={reportSubmitDisabled} onClick={submitReport}>{reportBusy ? copy.submittingReport : copy.reviewSubmit}</button>
-                        {reportSubmitDisabled && submitBlockedReason && <p className="submit-blocked-note">{submitBlockedReason}</p>}
+                        {reportSubmitDisabled && submitBlockedReason && <p className="submit-blocked-note" role="status">{submitBlockedReason}</p>}
+                        {needsGps && (
+                            <button type="button" className="secondary full-width" onClick={captureLocation}>
+                                {copy.captureAtPothole}
+                            </button>
+                        )}
                     </div>
                 </section>
 
